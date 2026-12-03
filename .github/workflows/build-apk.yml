@@ -1,1 +1,63 @@
 
+name: Сборка NEXUS MOD APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Установка Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Установка Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Установка компонентов Android
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Загрузка архива проекта
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download source-v1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "NEXUS-MOD-AndroidStudio.zip" \
+            --dir source
+          unzip -q source/NEXUS-MOD-AndroidStudio.zip -d source/unpacked
+
+      - name: Поиск Gradle Wrapper
+        id: project
+        run: |
+          GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "Файл gradlew не найден"
+            exit 1
+          fi
+          echo "dir=$(dirname "$GRADLE_FILE")" >> "$GITHUB_OUTPUT"
+
+      - name: Сборка APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :TMessagesProj:assembleDebug
+
+      - name: Сохранение APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-MOD-APK
+          path: ${{ steps.project.outputs.dir }}/TMessagesProj/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
