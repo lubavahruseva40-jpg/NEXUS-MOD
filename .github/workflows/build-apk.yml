@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
 
     steps:
       - name: Установка Java
@@ -28,23 +29,31 @@ jobs:
 
       - name: Установка компонентов Android
         run: |
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1" < /dev/null
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1" < /dev/null
 
       - name: Загрузка архива проекта
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p source
+
           gh release download source-v1 \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "NEXUS-MOD-AndroidStudio.zip" \
             --dir source
-          unzip -q source/NEXUS-MOD-AndroidStudio.zip -d source/unpacked
+
+          unzip -q source/NEXUS-MOD-AndroidStudio.zip \
+            -d source/unpacked
 
       - name: Поиск проекта
         id: project
         run: |
-          GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" -name gradlew -type f | head -n 1)
+          GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" \
+            -name gradlew -type f | head -n 1)
 
           if [ -z "$GRADLE_FILE" ]; then
             echo "ОШИБКА: gradlew не найден"
@@ -52,48 +61,93 @@ jobs:
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Найден проект: $PROJECT_DIR"
 
-      - name: Загрузка модуля Media3
+      - name: Подготовка Git-подмодулей
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          MEDIA_DIR="TMessagesProj_Modules/media"
+          set -e
 
-          rm -rf "$MEDIA_DIR"
-          git clone https://github.com/Arseny271/media.git "$MEDIA_DIR"
-          git -C "$MEDIA_DIR" checkout 393837e1b6f2591d0fa943c176fefeb5952955ad
-
-          test -f "$MEDIA_DIR/build-logic-settings/settings.gradle.kts"
-
-      - name: Загрузка модуля jlatexmath
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: |
-          LATEX_DIR="TMessagesProj_Modules/jlatexmath"
-
-          rm -rf "$LATEX_DIR"
-          git clone https://github.com/dkaraush/jlatexmath-android.git "$LATEX_DIR"
-          git -C "$LATEX_DIR" checkout 7f5bf74af829081093b01155dbdd85acd2ee7c90
-
-          if [ ! -d "$LATEX_DIR/jlatexmath" ]; then
-            echo "ОШИБКА: папка jlatexmath не найдена"
+          if [ ! -f .gitmodules ]; then
+            echo "ОШИБКА: файл .gitmodules не найден"
             exit 1
           fi
 
-          echo "Модуль jlatexmath успешно загружен"
+          git init
+          git add -A
+
+          # Восстанавливаем точные версии подмодулей
+          # из исходной версии Telegram.
+
+          while IFS=' ' read -r path sha; do
+            git update-index --add \
+              --cacheinfo "160000,$sha,$path"
+          done <<'EOF'
+          TMessagesProj/jni/mtproto-engine 0ba93d87ea300178ad8d2c0f6acdf636163d0000
+          TMessagesProj/jni/td 022d60202e446ad1287b9fb68e687c8a0760788b
+          TMessagesProj/jni/tgcalls acbf59f0b6108af3afff0d64c7125ac25a27884a
+          TMessagesProj/jni/third_party/absl d9b93ccc244c39cb02fc9a3413dbeeed0ac95e70
+          TMessagesProj/jni/third_party/boost-regex 4cbcd3078e6ae10d05124379623a1bf03fcb9350
+          TMessagesProj/jni/third_party/boringssl 3dc4b63808921e914a3fb1fa61869abc3938781b
+          TMessagesProj/jni/third_party/dav1d 6c7bee685677fd997a431302be4fea8ea4017606
+          TMessagesProj/jni/third_party/ffmpeg 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+          TMessagesProj/jni/third_party/libprisma 94640c63c20eacdf70e37e23198d9ab53c802ebd
+          TMessagesProj/jni/third_party/libsrtp cd5d177bf1fde755ddb4c7f0d9ff7693f8b49e5e
+          TMessagesProj/jni/third_party/libvpx 6df3ec34557879fff673706f4a1d9fbd0f3a6f0e
+          TMessagesProj/jni/third_party/libyuv 1e2e3a35993609da1d89ac170b907719d555f4b3
+          TMessagesProj/jni/third_party/openh264 1bca62311e447fd9c39fc93de2c4b96cd5ce971c
+          TMessagesProj/jni/third_party/sframe 6a37f061f4eda0c6594c91ecf99b5ff498c8c124
+          TMessagesProj/jni/third_party/sqlite 57520227c95396ce39ba6ecaac8d475b78dd3964
+          TMessagesProj/jni/third_party/xiph/ogg be05b13e98b048f0b5a0f5fa8ce514d56db5f822
+          TMessagesProj/jni/third_party/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be
+          TMessagesProj/jni/third_party/xiph/opusfile a55c164e9891a9326188b7d4d216ec9a88373739
+          TMessagesProj/jni/tinyasr 890dcd172bbcb04db72b5539b44c519a920670a4
+          TMessagesProj/jni/tinylid dc720ee2289ff0cbf5959a888294be1b928ac072
+          TMessagesProj/jni/tlottie 31f1b542f88e7b4be9a01e749920d857535fc715
+          TMessagesProj/jni/twidget/nova a0d05eaabffd719627c9e7304604d60af04acb32
+          TMessagesProj/jni/twidget/twidget 21f54c13d1764ffacfdb7c528603c73d16cf43af
+          TMessagesProj/jni/twidget/widget-sandbox 8cc07581e844581059269dac79a04144f729117c
+          TMessagesProj/jni/voip/webrtc f52456fd658c01de0551d23a44ebfffe0f35c128
+          TMessagesProj/jni/wallet-engine 5c65e47cb8d68727c20d89382d0bc51292486b9a
+          TMessagesProj_Modules/jlatexmath 7f5bf74af829081093b01155dbdd85acd2ee7c90
+          TMessagesProj_Modules/media 393837e1b6f2591d0fa943c176fefeb5952955ad
+          EOF
+
+          echo "Подмодули зарегистрированы"
+
+          git submodule sync --recursive
+
+          git -c protocol.version=2 submodule update \
+            --init --force --recursive --jobs 8
+
+          echo "Загрузка подмодулей завершена"
 
       - name: Проверка модулей
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          test -d "TMessagesProj_Modules/media/build-logic-settings"
-          test -d "TMessagesProj_Modules/jlatexmath/jlatexmath"
-          echo "Проверка пройдена"
+          set -e
+
+          test -f TMessagesProj_Modules/media/build-logic-settings/settings.gradle.kts
+          test -d TMessagesProj_Modules/jlatexmath/jlatexmath
+
+          test -f TMessagesProj/jni/third_party/libyuv/CMakeLists.txt
+          test -f TMessagesProj/jni/third_party/absl/CMakeLists.txt
+
+          echo "Все основные модули найдены"
 
       - name: Сборка APK
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
+          set -e
+
           chmod +x gradlew
-          ./gradlew --no-daemon :TMessagesProj:assembleDebug
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            :TMessagesProj:assembleDebug
 
       - name: Сохранение APK
         uses: actions/upload-artifact@v4
