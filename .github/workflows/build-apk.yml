@@ -34,21 +34,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir -p source
           gh release download source-v1 \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "NEXUS-MOD-AndroidStudio.zip" \
             --dir source
           unzip -q source/NEXUS-MOD-AndroidStudio.zip -d source/unpacked
 
-      - name: Поиск Gradle Wrapper
+      - name: Поиск проекта
         id: project
         run: |
           GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" -name gradlew -type f | head -n 1)
+
           if [ -z "$GRADLE_FILE" ]; then
-            echo "Файл gradlew не найден"
+            echo "ОШИБКА: файл gradlew не найден"
             exit 1
           fi
-          echo "dir=$(dirname "$GRADLE_FILE")" >> "$GITHUB_OUTPUT"
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Папка проекта: $PROJECT_DIR"
+
+      - name: Загрузка недостающего модуля Media3
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          MEDIA_DIR="TMessagesProj_Modules/media"
+
+          rm -rf "$MEDIA_DIR"
+
+          git clone https://github.com/Arseny271/media.git "$MEDIA_DIR"
+
+          git -C "$MEDIA_DIR" checkout 393837e1b6f2591d0fa943c176fefeb5952955ad
+
+          if [ ! -f "$MEDIA_DIR/build-logic-settings/settings.gradle.kts" ]; then
+            echo "ОШИБКА: модуль Media3 загружен неправильно"
+            exit 1
+          fi
+
+          echo "Модуль Media3 успешно загружен"
 
       - name: Сборка APK
         working-directory: ${{ steps.project.outputs.dir }}
@@ -62,3 +86,4 @@ jobs:
           name: NEXUS-MOD-APK
           path: ${{ steps.project.outputs.dir }}/TMessagesProj/build/outputs/apk/**/*.apk
           if-no-files-found: error
+          retention-days: 7
