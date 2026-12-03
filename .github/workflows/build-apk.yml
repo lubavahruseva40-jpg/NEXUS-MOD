@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Не запускаем несколько сборок одновременно.
+concurrency:
+  group: nexus-mod-apk-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,19 +33,26 @@ jobs:
           packages: platform-tools
 
       - name: Установка компонентов Android
+        timeout-minutes: 20
         run: |
+          set -e
+          echo "Устанавливаем Android SDK, NDK и CMake..."
           sdkmanager --install \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;27.2.12479018" \
             "cmake;3.22.1" < /dev/null
+          echo "Компоненты Android установлены."
 
       - name: Загрузка архива проекта
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
           mkdir -p source
 
+          echo "Загружаем исходный архив..."
           gh release download source-v1 \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "NEXUS-MOD-AndroidStudio.zip" \
@@ -48,10 +60,12 @@ jobs:
 
           unzip -q source/NEXUS-MOD-AndroidStudio.zip \
             -d source/unpacked
+          echo "Архив распакован."
 
       - name: Поиск проекта
         id: project
         run: |
+          set -e
           GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" \
             -name gradlew -type f | head -n 1)
 
@@ -61,12 +75,12 @@ jobs:
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
-
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Найден проект: $PROJECT_DIR"
 
       - name: Подготовка Git-подмодулей
         working-directory: ${{ steps.project.outputs.dir }}
+        timeout-minutes: 35
         run: |
           set -e
 
@@ -78,9 +92,7 @@ jobs:
           git init
           git add -A
 
-          # Восстанавливаем точные версии подмодулей
-          # из исходной версии Telegram.
-
+          # Восстанавливаем точные версии подмодулей.
           while IFS=' ' read -r path sha; do
             git update-index --add \
               --cacheinfo "160000,$sha,$path"
@@ -102,7 +114,7 @@ jobs:
           TMessagesProj/jni/third_party/sqlite 57520227c95396ce39ba6ecaac8d475b78dd3964
           TMessagesProj/jni/third_party/xiph/ogg be05b13e98b048f0b5a0f5fa8ce514d56db5f822
           TMessagesProj/jni/third_party/xiph/opus 22244de5a79bd1d6d623c32e72bf1954b56235be
-          TMessagesProj/jni/third_party/xiph/opusfile a55c164e9891a9326188b7d4d216ec9a88373739
+          TMessagesProj/jni/third_party/xiph/opusfile a55c164e9891a932618b7d4d216ec9a88373739
           TMessagesProj/jni/tinyasr 890dcd172bbcb04db72b5539b44c519a920670a4
           TMessagesProj/jni/tinylid dc720ee2289ff0cbf5959a888294be1b928ac072
           TMessagesProj/jni/tlottie 31f1b542f88e7b4be9a01e749920d857535fc715
@@ -115,39 +127,45 @@ jobs:
           TMessagesProj_Modules/media 393837e1b6f2591d0fa943c176fefeb5952955ad
           EOF
 
-          echo "Подмодули зарегистрированы"
-
+          echo "Подмодули зарегистрированы."
           git submodule sync --recursive
 
+          echo "Начинаем загрузку подмодулей..."
           git -c protocol.version=2 submodule update \
-            --init --force --recursive --jobs 8
-
-          echo "Загрузка подмодулей завершена"
+            --init --force --recursive --jobs 4
+          echo "Загрузка подмодулей завершена."
 
       - name: Проверка модулей
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
           set -e
-
+          echo "Проверяем обязательные модули..."
           test -f TMessagesProj_Modules/media/build-logic-settings/settings.gradle.kts
           test -d TMessagesProj_Modules/jlatexmath/jlatexmath
-
           test -f TMessagesProj/jni/third_party/libyuv/CMakeLists.txt
           test -f TMessagesProj/jni/third_party/absl/CMakeLists.txt
-
-          echo "Все основные модули найдены"
+          echo "Все основные модули найдены."
 
       - name: Сборка APK
         working-directory: ${{ steps.project.outputs.dir }}
+        timeout-minutes: 95
         run: |
           set -e
-
           chmod +x gradlew
+
+          echo "Начинается сборка NEXUS MOD APK."
+          echo "Подробный вывод Gradle включён."
 
           ./gradlew \
             --no-daemon \
             --stacktrace \
+            --info \
+            --console=plain \
+            --max-workers=2 \
+            --no-parallel \
             :TMessagesProj:assembleDebug
+
+          echo "Сборка APK завершена успешно."
 
       - name: Сохранение APK
         uses: actions/upload-artifact@v4
