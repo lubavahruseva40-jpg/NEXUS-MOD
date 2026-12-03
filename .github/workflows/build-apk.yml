@@ -47,32 +47,47 @@ jobs:
           GRADLE_FILE=$(find "$GITHUB_WORKSPACE/source/unpacked" -name gradlew -type f | head -n 1)
 
           if [ -z "$GRADLE_FILE" ]; then
-            echo "ОШИБКА: файл gradlew не найден"
+            echo "ОШИБКА: gradlew не найден"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
-
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Папка проекта: $PROJECT_DIR"
+          echo "Найден проект: $PROJECT_DIR"
 
-      - name: Загрузка недостающего модуля Media3
+      - name: Загрузка модуля Media3
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
           MEDIA_DIR="TMessagesProj_Modules/media"
 
           rm -rf "$MEDIA_DIR"
-
           git clone https://github.com/Arseny271/media.git "$MEDIA_DIR"
-
           git -C "$MEDIA_DIR" checkout 393837e1b6f2591d0fa943c176fefeb5952955ad
 
-          if [ ! -f "$MEDIA_DIR/build-logic-settings/settings.gradle.kts" ]; then
-            echo "ОШИБКА: модуль Media3 загружен неправильно"
+          test -f "$MEDIA_DIR/build-logic-settings/settings.gradle.kts"
+
+      - name: Загрузка модуля jlatexmath
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          LATEX_DIR="TMessagesProj_Modules/jlatexmath"
+
+          rm -rf "$LATEX_DIR"
+          git clone https://github.com/dkaraush/jlatexmath-android.git "$LATEX_DIR"
+          git -C "$LATEX_DIR" checkout 7f5bf74af829081093b01155dbdd85acd2ee7c90
+
+          if [ ! -d "$LATEX_DIR/jlatexmath" ]; then
+            echo "ОШИБКА: папка jlatexmath не найдена"
             exit 1
           fi
 
-          echo "Модуль Media3 успешно загружен"
+          echo "Модуль jlatexmath успешно загружен"
+
+      - name: Проверка модулей
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          test -d "TMessagesProj_Modules/media/build-logic-settings"
+          test -d "TMessagesProj_Modules/jlatexmath/jlatexmath"
+          echo "Проверка пройдена"
 
       - name: Сборка APK
         working-directory: ${{ steps.project.outputs.dir }}
