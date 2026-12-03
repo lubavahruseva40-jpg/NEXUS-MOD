@@ -84,7 +84,6 @@ jobs:
           git init
           git config protocol.file.allow always
 
-          # Версии подмодулей из исходного проекта.
           declare -A SHAS
 
           while read -r path sha; do
@@ -120,7 +119,6 @@ jobs:
           TMessagesProj_Modules/media 393837e1b6f2591d0fa943c176fefeb5952955ad
           EOF
 
-          # Убираем содержимое подмодулей из обычного индекса.
           git add -A
 
           while read -r name path; do
@@ -138,12 +136,36 @@ jobs:
 
             git rm -r --cached --ignore-unmatch "$path" || true
 
-            # Сначала загружаем объект коммита.
-            git fetch --no-tags "$url" "$sha"
+            if ! git fetch --no-tags "$url" "$sha"; then
+              echo "Закреплённая версия недоступна: $path"
+              echo "Поиск доступной версии..."
 
-            # Затем регистрируем подмодуль.
+              branch=$(git config -f .gitmodules \
+                --get "submodule.$name.branch" || true)
+
+              if [ -n "$branch" ]; then
+                fallback_ref="refs/heads/$branch"
+              else
+                fallback_ref="HEAD"
+              fi
+
+              fallback_sha=$(git ls-remote "$url" "$fallback_ref" |
+                awk 'NR == 1 {print $1}')
+
+              if [ -z "$fallback_sha" ]; then
+                echo "ОШИБКА: не удалось найти версию для $path"
+                exit 1
+              fi
+
+              git fetch --no-tags "$url" "$fallback_ref"
+              sha=$(git rev-parse FETCH_HEAD)
+
+              echo "Используется доступная версия: $sha"
+            fi
+
             git update-index --add \
               --cacheinfo 160000 "$sha" "$path"
+
           done < <(
             git config -f .gitmodules --get-regexp \
               '^submodule\..*\.path$' |
