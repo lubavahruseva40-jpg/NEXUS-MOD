@@ -10,7 +10,6 @@ on:
 permissions:
   contents: read
 
-# Не запускаем несколько сборок одновременно.
 concurrency:
   group: nexus-mod-apk-build
   cancel-in-progress: false
@@ -92,10 +91,11 @@ jobs:
           git init
           git add -A
 
-          # Восстанавливаем точные версии подмодулей.
+          # Регистрируем точные версии подмодулей.
           while IFS=' ' read -r path sha; do
+            [ -z "$path" ] && continue
             git update-index --add \
-              --cacheinfo "160000,$sha,$path"
+              --cacheinfo 160000 "$sha" "$path"
           done <<'EOF'
           TMessagesProj/jni/mtproto-engine 0ba93d87ea300178ad8d2c0f6acdf636163d0000
           TMessagesProj/jni/td 022d60202e446ad1287b9fb68e687c8a0760788b
@@ -154,7 +154,6 @@ jobs:
           chmod +x gradlew
 
           echo "Начинается сборка NEXUS MOD APK."
-          echo "Подробный вывод Gradle включён."
 
           ./gradlew \
             --no-daemon \
